@@ -22,6 +22,7 @@ import io.lettuce.core.codec.StringCodec;
 import io.lettuce.core.output.CommandOutput;
 import io.lettuce.core.output.IntegerListOutput;
 import io.lettuce.core.output.IntegerOutput;
+import io.lettuce.core.output.NestedMultiOutput;
 import io.lettuce.core.output.StatusOutput;
 import io.lettuce.core.protocol.CommandArgs;
 import io.lettuce.core.protocol.ProtocolKeyword;
@@ -32,14 +33,14 @@ import jakarta.annotation.PreDestroy;
  * 统一用 Lettuce 的 dispatch 派发自定义模块命令,并带超时降级。
  */
 @Service
-public class FilterService {
-    private static final Logger logger = LoggerFactory.getLogger(FilterService.class);
+public class BloomFilterService {
+    private static final Logger logger = LoggerFactory.getLogger(BloomFilterService.class);
 
     /** 应用生命周期内复用的长连接:Lettuce 连接线程安全,断线由 autoReconnect 自动恢复 */
     private final StatefulRedisConnection<String, String> connection;
     private final RedisAsyncCommands<String, String> async;
 
-    FilterService(@Qualifier("asyncClient") RedisClient redisClient) {
+    BloomFilterService(@Qualifier("asyncClient") RedisClient redisClient) {
         this.connection = redisClient.connect(StringCodec.UTF8);
         this.async = connection.async();
     }
@@ -88,6 +89,24 @@ public class FilterService {
         return execute(BloomCommand.BF_MEXISTS, new IntegerListOutput<>(StringCodec.UTF8), multiArgs(adapter), adapter.timeoutSeconds());
     }
 
+    /** BF.INSERT key [CAPACITY n] [ERROR rate] [EXPANSION n] [NOCREATE] [NONSCALING] ITEMS item [item ...] -> [1/0, ...] */
+    public Optional<List<Long>> bfInsert(BloomFilterServiceAdapter adapter) {
+        return execute(BloomCommand.BF_INSERT, new IntegerListOutput<>(StringCodec.UTF8), insertArgs(adapter), adapter.timeoutSeconds());
+    }
+
+    /**
+     * BF.INFO key -> Capacity / Size / Number of filters / Number of items inserted / Expansion rate。
+     * 当前 RedisClient 为默认 RESP2,返回扁平数组;RESP3 下返回 map,需改用 MapOutput。
+     */
+    public Optional<List<Object>> bfInfo(BloomFilterServiceAdapter adapter) {
+        return execute(BloomCommand.BF_INFO, new NestedMultiOutput<>(StringCodec.UTF8), keyArgs(adapter), adapter.timeoutSeconds());
+    }
+
+    /** BF.CARD key -> 已插入且判定为唯一的元素数(近似) */
+    public Optional<Long> bfCard(BloomFilterServiceAdapter adapter) {
+        return execute(BloomCommand.BF_CARD, new IntegerOutput<>(StringCodec.UTF8), keyArgs(adapter), adapter.timeoutSeconds());
+    }
+
     /** 单元素命令:取 items[0] */
     private static CommandArgs<String, String> singleArgs(BloomFilterServiceAdapter adapter) {
         String[] items = adapter.items();
@@ -104,6 +123,43 @@ public class FilterService {
             throw new IllegalArgumentException("items 至少需要一个元素");
         }
         return new CommandArgs<>(StringCodec.UTF8).addKey(adapter.key()).addValues(items);
+    }
+
+    /** BF.INSERT:key [CAPACITY n] [ERROR rate] [EXPANSION n] [NOCREATE] [NONSCALING] ITEMS item [item ...] */
+    private static CommandArgs<String, String> insertArgs(BloomFilterServiceAdapter adapter) {
+        String[] items = adapter.items();
+        if (items == null || items.length == 0) {
+            throw new IllegalArgumentException("items 至少需要一个元素");
+        }
+        // NOCREATE 表示"不存在就别建",与 CAPACITY/ERROR(不存在就按参数建)语义互斥
+        if (adapter.noCreate() && (adapter.capacity() > 0 || adapter.errorRate() > 0)) {
+            throw new IllegalArgumentException("NOCREATE 与 CAPACITY/ERROR 不能同时使用");
+        }
+        // 与 bfReserve 一致:NONSCALING 与非零 EXPANSION 不能共存
+        if (adapter.nonScaling() && adapter.expansion() > 0) {
+            throw new IllegalArgumentException("NONSCALING 与 EXPANSION 不能同时使用");
+        }
+        CommandArgs<String, String> args = new CommandArgs<>(StringCodec.UTF8).addKey(adapter.key());
+        if (adapter.capacity() > 0) {
+            args.add("CAPACITY").add(adapter.capacity());
+        }
+        if (adapter.errorRate() > 0) {
+            args.add("ERROR").add(adapter.errorRate());
+        }
+        if (adapter.expansion() > 0) {
+            args.add("EXPANSION").add((long) adapter.expansion());
+        }
+        if (adapter.noCreate()) {
+            args.add("NOCREATE");
+        }
+        if (adapter.nonScaling()) {
+            args.add("NONSCALING");
+        }
+        return args.add("ITEMS").addValues(items);
+    }
+
+    private static CommandArgs<String, String> keyArgs(BloomFilterServiceAdapter adapter) {
+        return new CommandArgs<>(StringCodec.UTF8).addKey(adapter.key());
     }
 
     /** 自定义模块命令派发:Lettuce 7.x 的 dispatch 必须显式提供 CommandOutput 才能解码回复 */

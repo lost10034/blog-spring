@@ -7,7 +7,10 @@ public enum BloomCommand implements ProtocolKeyword {
     BF_ADD("BF.ADD"),
     BF_EXISTS("BF.EXISTS"),
     BF_MEXISTS("BF.MEXISTS"),
-    BF_MADD("BF.MADD");
+    BF_MADD("BF.MADD"),
+    BF_INSERT("BF.INSERT"),
+    BF_INFO("BF.INFO"),
+    BF_CARD("BF.CARD");
 
     BloomCommand(String name){
         this.command=name;
