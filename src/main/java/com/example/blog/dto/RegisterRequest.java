@@ -16,10 +16,7 @@ public record RegisterRequest (
       String passWord,
       @Email 
       @NotBlank 
-      String email,
-      @NotBlank 
-      @Size (max = 6,min = 6)
-     String captcha
+      String email
 ){
      
     

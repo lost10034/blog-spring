@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
@@ -14,7 +16,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
+import com.example.blog.enums.Roles;
 @Builder 
 @Data 
 @AllArgsConstructor 
@@ -39,6 +41,8 @@ public class User {
     private  String email;
     @Column (name = "use_status",nullable = true)
     private  boolean status;
+    @Enumerated (EnumType.STRING)
     @Column (name = "use_role",nullable =true,length = 16)
-    private  String role;
+    @Builder.Default
+    private Roles role = Roles.ROLE_VISITOR;
 }

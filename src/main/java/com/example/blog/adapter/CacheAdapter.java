@@ -1,5 +1,6 @@
 package com.example.blog.adapter;
 
+
 import lombok.Builder;
 
 /**
@@ -11,6 +12,7 @@ import lombok.Builder;
  * @param timeoutSeconds 等待 Redis Future 的超时秒数
  * @param nx             是否追加 NX(仅当 key 不存在才写入),仅 setWithExpire 使用
  * @param keys           DEL 的 varargs key 数组(仅 del 使用)
+ * @param values         JSON 写入的数据(仅 setWithExpireJson 使用)
  */
 @Builder 
 public record CacheAdapter(String key, String value, int expireSeconds, int timeoutSeconds, boolean nx,String[] keys) {
